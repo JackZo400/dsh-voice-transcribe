@@ -1,17 +1,13 @@
-> **暂停开发 / Development paused**
->
-> 因家庭原因暂时无法继续开发，等稳定后继续。
->
-> Development is temporarily paused for family reasons. It will resume once things settle.
-
----
-
 # dsh-voice-transcribe
 
 [English](README.en.md) | 简体中文
 
+[安装](#安装) · [配置示例](cordis.patch.yml) · [转写脚本](py/transcribe.py) · [测试](#测试) · [许可证](LICENSE)
+
 给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）用的**本地语音/视频转写**插件：
 让 Agent「听得见」——把一个音频或视频文件交给它，它把里面的话转成文字。
+
+> `npm test` 会检查插件接线和 SILK 处理。请看输出中的 `SKIP`，缺少依赖或模型时部分步骤仍会以状态码 0 结束。
 
 引擎是 **SenseVoice**（sherpa-onnx 跑 int8 onnx）。**全程本地跑，不花 API 钱**，
 约 0.1 秒 / 条，模型 239 MB。
@@ -56,7 +52,7 @@ $ ffmpeg -i voice.amr out.wav
 
 那个 `02` 是 QQ 自己塞的（`03` 也见过）。**不剥掉它，连专门的 SILK 解码库都会拒绝你的文件。**
 
-这三件事都在 `py/silk.py` 里处理掉了——用 `pilk`（纯 Python，不需要编译任何东西）解成 PCM，
+这三件事都在 `py/silk.py` 里处理掉了——用 `pilk`解成 PCM，
 自己封标准 WAV。顺手把一个 `.amr` 丢进去也能用，`is_silk()` 会告诉你它到底是什么。
 
 更完整的"踩坑笔记"（适用范围、怎么给 SILK 写一个不作假的自检）在 [docs/silk-notes.md](docs/silk-notes.md)。
@@ -82,12 +78,10 @@ dsh plugin --profile web add github:JackZo400/dsh-voice-transcribe
 **2. 装 Python 那半边**（装在 `pythonPath` 指的那个解释器里）
 
 ```bash
-pip install -r py/requirements.txt      # sherpa-onnx + numpy + pilk
+python3 -m pip install -r py/requirements.txt
 ```
 
-**镜像提醒：清华源（`pypi.tuna.tsinghua.edu.cn`）里没有 `sherpa-onnx` 这个包**，会直接报
-`No matching distribution found`（实测过）。装不上就换阿里源或官方源：
-`pip install -i https://mirrors.aliyun.com/pypi/simple -r py/requirements.txt`
+如果 `pilk` 需要从源码构建，请准备 C 编译器和 Python 开发头文件。本次在 Linux 上使用 GCC 构建了 `pilk 0.2.4`。
 
 **3. 系统里要有 ffmpeg**（非 SILK 的音频/视频靠它转码）
 
@@ -177,6 +171,8 @@ python py/transcribe.py zh.wav --language zh --model-dir /path/to/sherpa-onnx-se
 
 ## 测试
 
+模型测试只验证推理流程能返回文本字段。合成音调和静音也可能产生文字。评估准确率时，请另用带标注的人声，并单独检查静音误识别。
+
 ```bash
 python py/test_silk.py          # SILK 识别的逻辑（不需要真语音样本，秒级）
 python py/test_transcribe.py    # 转写那条路：参数/纠错/懒加载；没模型会自动跳过
@@ -231,7 +227,3 @@ mp3 头、短文件不崩、不是 SILK 时抛错。
 MIT © 2026 JackZo400
 
 ---
-
-## English
-
-→ Full English README: [README.en.md](README.en.md)

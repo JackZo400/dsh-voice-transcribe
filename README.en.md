@@ -2,10 +2,14 @@
 
 [简体中文](README.md) | English
 
+[Install](#install) · [Configuration sample](cordis.patch.yml) · [Transcription](py/transcribe.py) · [Tests](#tests) · [License](LICENSE)
+
 A **local speech/video transcription** plugin for
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh):
 it lets the Agent "hear" — hand it one audio or video file and it turns the speech
 inside into text.
+
+> Run `npm test` for plugin integration and SILK processing. Check the output for `SKIP`. A missing dependency or model can leave a stage untested even when the exit code is zero.
 
 The engine is **SenseVoice** (sherpa-onnx running int8 onnx). **Everything runs locally —
 zero API cost**, about 0.1 s per clip, 239 MB of model.
@@ -57,8 +61,7 @@ In hex:
 That `02` is stuffed in by QQ itself (`03` has been seen too). **If you do not strip it,
 even a dedicated SILK decoding library will reject your file.**
 
-All three are handled inside `py/silk.py` — it decodes to PCM with `pilk` (pure Python,
-nothing to compile) and wraps a standard WAV itself. You can throw a plain `.amr` at it
+All three are handled inside `py/silk.py` — it decodes to PCM with `pilk` and wraps a standard WAV itself. You can throw a plain `.amr` at it
 as well; `is_silk()` will tell you what it actually is.
 
 The fuller field notes (scope, and how to write a SILK self-test that proves something)
@@ -88,12 +91,10 @@ dsh plugin --profile web add github:JackZo400/dsh-voice-transcribe
 **2. Install the Python half** (into the interpreter that `pythonPath` points at)
 
 ```bash
-pip install -r py/requirements.txt      # sherpa-onnx + numpy + pilk
+python3 -m pip install -r py/requirements.txt
 ```
 
-**Mirror warning: the Tsinghua mirror (`pypi.tuna.tsinghua.edu.cn`) does not carry `sherpa-onnx`**
-and answers `No matching distribution found` (we hit it). If the install fails, switch mirrors:
-`pip install -i https://mirrors.aliyun.com/pypi/simple -r py/requirements.txt`
+Source builds of `pilk` need a C compiler and Python development headers. The Linux check used GCC to build `pilk 0.2.4`.
 
 **3. ffmpeg must be on the system** (non-SILK audio/video is transcoded with it)
 
@@ -189,6 +190,8 @@ the dsh plugin hooks in): on error the exit code is still 0, and the error sits 
 JSON `error` field.
 
 ## Tests
+
+The model test checks that inference returns a text field. Synthetic tones and even silence can yield words. Evaluate accuracy separately on labeled speech and include a silence check.
 
 ```bash
 python py/test_silk.py          # SILK 识别的逻辑（不需要真语音样本，秒级）
