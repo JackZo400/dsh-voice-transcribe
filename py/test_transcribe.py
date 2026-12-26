@@ -56,12 +56,13 @@ def run_main(argv: list[str]) -> dict:
     return json.loads(lines[-1])
 
 
-def make_wav(path: str, seconds: float = 1.0, rate: int = 16000) -> str:
+def make_wav(path: str, seconds: float = 1.0, rate: int = 16000, *, silent: bool = True) -> str:
     with wave.open(path, 'wb') as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(rate)
-        w.writeframes(b'\x00\x00' * int(rate * seconds))
+        frame = b'\x00\x00' if silent else b'\x01\x00'
+        w.writeframes(frame * int(rate * seconds))
     return path
 
 
@@ -145,7 +146,7 @@ else:
         for name in ('model.int8.onnx', 'tokens.txt'):
             with open(os.path.join(model_dir, name), 'wb') as fh:
                 fh.write(b'dummy')
-        wav_in = make_wav(os.path.join(tmp, 'in.wav'), 1.0)
+        wav_in = make_wav(os.path.join(tmp, 'in.wav'), 1.0, silent=False)
 
         seen: dict = {}
 
@@ -169,6 +170,9 @@ else:
             def decode_stream(self, stream):
                 seen['decoded'] = True
                 seen['text'] = stream.result.text
+
+        silent = make_wav(os.path.join(tmp, 'silent.wav'))
+        ok('全零输入不调用解码器', transcribe.sv_text(StubRecognizer(), silent) == '' and not seen)
 
         stub = types.ModuleType('sherpa_onnx')
         stub.OfflineRecognizer = StubRecognizer
@@ -207,7 +211,7 @@ else:
         wav_in = make_wav(os.path.join(tmp, 'silence.wav'), 1.0)
         try:
             out = run_main([wav_in, '--model-dir', real_dir])
-            ok('真模型：跑通且返回文本字段', out.get('ok') is True and isinstance(out.get('text'), str))
+            ok('静音不应生成文字', out.get('ok') is True and out.get('text') == '')
             print(f'       · 模型 {real_dir}：{json.dumps(out, ensure_ascii=False)[:160]}')
         except Exception as exc:  # pragma: no cover - 取决于环境
             ok(f'真模型：跑通（实际报错：{exc}）', False)

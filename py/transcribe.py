@@ -211,8 +211,10 @@ def sv_text(rec, wav: str, fix_table: str | None = None) -> str:
     import numpy as np
 
     with wave.open(wav) as wf:
+        if wf.getnchannels() != 1 or wf.getsampwidth() != 2:
+            raise ValueError('SenseVoice 输入必须是单声道 16 位 PCM')
         rate = wf.getframerate()
-        pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+        pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype='<i2').astype(np.float32) / 32768.0
     step = int(SV_CHUNK_SECONDS * rate)
     out: list[str] = []
     total = len(pcm)
@@ -225,6 +227,9 @@ def sv_text(rec, wav: str, fix_table: str | None = None) -> str:
         i = end
         if len(chunk) < rate * 0.2:  # 不够 0.2 秒的尾巴丢掉，别喂出幻觉
             break
+        # 只排除数字静音，不按音量阈值截掉轻声说话的片段。
+        if not np.any(chunk):
+            continue
         stream = rec.create_stream()
         stream.accept_waveform(sample_rate=rate, waveform=chunk)
         rec.decode_stream(stream)
