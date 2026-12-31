@@ -4,68 +4,32 @@
 
 [安装](#安装) · [配置示例](cordis.patch.yml) · [转写脚本](py/transcribe.py) · [测试](#测试) · [许可证](LICENSE)
 
-给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）用的**本地语音/视频转写**插件：
-让 Agent「听得见」——把一个音频或视频文件交给它，它把里面的话转成文字。
+Local speech-to-text for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): SILK decoding and offline SenseVoice int8 inference.
 
-> `npm test` 会检查插件接线和 SILK 处理。请看输出中的 `SKIP`，缺少依赖或模型时部分步骤仍会以状态码 0 结束。
+给 dsh 用的本地语音/视频转写插件，重点处理 QQ / 微信语音文件的格式兼容与本地推理。
 
-引擎是 **SenseVoice**（sherpa-onnx 跑 int8 onnx）。**全程本地跑，不花 API 钱**，
-约 0.1 秒 / 条，模型 239 MB。
+## 设计与取舍 · Design decisions
 
-> **同类里更成熟的选择**：桌面麦克风那类（比如 [likhonmain/voice-input](https://github.com/likhonmain/voice-input)）比这份成熟得多——
-> 你要的是「对着电脑说话、转成字」，去装那些。
-> 我们这份专做**别人在 QQ / 微信里发过来的语音**：SILK 解码、QQ 文件头多出来的那个字节、本地 SenseVoice 转写，一条龙。
-> 还有一条事实要说清：**官方 QQ 机器人路线不需要这一套**——平台自带识别文字（`asr_refer_text`）；只有个人号路线（OneBot：NapCat / Lagrange / SnowLuma）才用得着它。
+- **文件头识别**：SILK 可能使用 .amr 扩展名；处理 QQ 的额外前缀字节，借助 pilk 解码 PCM 并封装 WAV。详见 [SILK 笔记](docs/silk-notes.md)。
+- **单一推理引擎**：SenseVoice（sherpa-onnx int8）；没有 Whisper 回退开关。
+- **本地文件边界**：插件不接收 URL，不承担网络下载；子进程便于处理超时。视频只转音轨。
 
----
+## 历史本地测试 · Historical benchmark
 
-## 为什么需要它
+原仓库记录：14 核 CPU，单条 1.7 秒真实群语音，SenseVoice 输出与 QQ 官方转写一致。以下是历史样本结果，**不是通用速度或准确率保证**。
 
-**它真正解决的问题，不是「转写」。**
+| 指标 | SenseVoice int8 | whisper-medium（历史对比） |
+| --- | --- | --- |
+| 模型体积 | 239 MB | 约 1.5 GB |
+| 模型加载 | 约 0.9 s | 约 1.6 s |
+| 单条 1.7 s 样本推理 | 约 0.1 s | 5–8 s |
+| SILK 解码 | 约 0.2 s / 条 | — |
 
-调模型谁都会。麻烦的是**前面那一步**，尤其是中文 IM 生态里：
+运行 `npm test` 检查插件接线和 SILK 处理；缺少可选依赖或模型时请检查 SKIP，不能把退出码 0 当成全部通过。
 
-### 坑 1：QQ / 微信发出来的语音是 SILK，不是 amr
+## 同类方案与边界
 
-QQ 里真人语音的文件头是 `#!SILK_V3`，但文件名常写着 `.amr`。
-你以为喂给 ffmpeg 就行——**不行**。
-
-### 坑 2：大多数 ffmpeg 构建根本没有 SILK 解码器
-
-```bash
-$ ffmpeg -decoders | grep silk
-# （空）
-$ ffmpeg -i voice.amr out.wav
-# Invalid data found when processing input
-```
-
-看着像文件坏了，其实是没人认这个格式。于是你开始怀疑是不是文件截断了、
-是不是要用 QQ 的私有库——都不是。
-
-### 坑 3：QQ 存下来的文件常常在最前面多一个字节
-
-用十六进制看：
-
-```
-00000000: 0223 2153 494c 4b5f        .#!SILK_
-```
-
-那个 `02` 是 QQ 自己塞的（`03` 也见过）。**不剥掉它，连专门的 SILK 解码库都会拒绝你的文件。**
-
-这三件事都在 `py/silk.py` 里处理掉了——用 `pilk`解成 PCM，
-自己封标准 WAV。顺手把一个 `.amr` 丢进去也能用，`is_silk()` 会告诉你它到底是什么。
-
-更完整的"踩坑笔记"（适用范围、怎么给 SILK 写一个不作假的自检）在 [docs/silk-notes.md](docs/silk-notes.md)。
-
-### 那用哪个引擎？
-
-whisper 谁都会调，我们一开始也是它。同一条 1.7 秒的真实群语音：
-whisper-medium 试了 5 组参数（beam 1/5 × 词表提示 / 口语 / 无提示），**全部**听岔；
-SenseVoice 一次就对，和官方转写**一字不差**。速度也不是一个量级：约 0.1 秒 / 条（whisper 5-8 秒），
-模型 239 MB int8（whisper medium 约 1.5 GB）。
-
-所以这个插件里**只有 SenseVoice 一条路**：whisper 的开关、参数、依赖都删干净了，
-不留半截开关让人以为还能切回去。数字都在下面「测试（实测数据）」里。
+官方 QQ 机器人接口可提供识别文字（asr_refer_text）；本插件主要解决需要独立处理本地媒体的场景。桌面麦克风输入可比较 [voice-input](https://github.com/likhonmain/voice-input)。
 
 ## 安装
 
